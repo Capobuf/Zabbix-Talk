@@ -256,14 +256,14 @@ class TelegramFlowTest(unittest.TestCase):
         return self.notification(**dict({'kind': 'recovery', 'event_value': '0',
                                          'recovery_eventid': '100', 'recovered_at': '2026-10-27 01:00:00'}, **changes))
 
-    def test_recovery_low_severities_only_edit_original(self):
+    def test_recovery_every_severity_only_edits_original(self):
         self.register(17)
-        for severity in range(4):
+        for severity in range(6):
             with self.subTest(severity=severity):
                 eventid = str(200 + severity)
                 original = self.bridge.notify(self.notification(eventid=eventid, severity=str(severity)))
                 self.assertTrue(self.calls[-1][1]['rich_message']['html'].startswith(
-                    '<h3>' + ['⚪', '🔵', '🟡', '🟠'][severity] + ' '))
+                    '<h3>' + ['⚪', '🔵', '🟡', '🟠', '🔴', '🔴'][severity] + ' '))
                 before = len(self.calls)
                 result = self.bridge.notify(self.recovery(eventid=eventid, severity=str(severity)))
                 writes = [(method, params) for method, params in self.calls[before:]]
@@ -291,17 +291,14 @@ class TelegramFlowTest(unittest.TestCase):
                 self.assertTrue(self.bridge.notify(recovery)['duplicate'])
                 self.assertTrue(self.bridge.notify(self.notification(eventid=eventid))['duplicate'])
                 writes = self.calls[before:]
-                self.assertEqual([method for method, _ in writes], ['editMessageText', 'sendRichMessage'])
+                self.assertEqual([method for method, _ in writes], ['editMessageText'])
                 self.assertEqual(writes[0][1]['message_id'], original['message_id'])
-                self.assertEqual(writes[1][1]['chat_id'], -1001)
-                self.assertEqual(writes[1][1]['message_thread_id'], 17)
-                self.assertEqual(writes[1][1]['reply_parameters'], {'message_id': original['message_id']})
-                self.assertIn('RISOLTO', writes[1][1]['rich_message']['html'])
-                self.assertEqual(writes[0][1]['rich_message'], writes[1][1]['rich_message'])
-                self.assertNotEqual(result['recovery_message_id'], original['message_id'])
+                self.assertEqual(writes[0][1]['chat_id'], -1001)
+                self.assertIn('RISOLTO', writes[0][1]['rich_message']['html'])
+                self.assertIsNone(result['recovery_message_id'])
                 self.assertEqual(self.bridge.status()['notifications'][0]['status'], 'sent')
 
-    def test_recovery_deleted_original_and_partial_send_failure_never_claim_success(self):
+    def test_recovery_deleted_original_never_claims_success_and_never_sends(self):
         self.register(17)
         self.bridge.notify(self.notification())
         self.deleted = True
@@ -323,13 +320,11 @@ class TelegramFlowTest(unittest.TestCase):
             return api(token, method, params)
 
         with patch.object(self.bridge, 'api', side_effect=fail_send) as mocked:
-            with self.assertRaisesRegex(BridgeError, 'Originale aggiornato; nuovo ripristino non confermato'):
-                self.bridge.notify(self.recovery(eventid='101'))
-            self.assertEqual(mocked.call_count, 2)
+            self.assertFalse(self.bridge.notify(self.recovery(eventid='101'))['duplicate'])
+            self.assertEqual([call.args[1] for call in mocked.call_args_list], ['editMessageText'])
         self.bridge = Bridge(self.path)
         with patch.object(self.bridge, 'api') as mocked:
-            with self.assertRaisesRegex(BridgeError, 'già tentato'):
-                self.bridge.notify(self.recovery(eventid='101'))
+            self.assertTrue(self.bridge.notify(self.recovery(eventid='101'))['duplicate'])
             mocked.assert_not_called()
 
     def test_recovery_rejects_missing_or_mismatched_association(self):
@@ -342,6 +337,47 @@ class TelegramFlowTest(unittest.TestCase):
             with self.assertRaises(BridgeError):
                 self.bridge.notify(self.recovery(**changes))
         self.assertFalse(any(method == 'editMessageText' for method, _ in self.calls))
+
+    def test_recovery_reply_option_adds_one_reply_for_high_disaster_only(self):
+        self.routing()
+        self.bridge.configure_routing(dict(self.bridge.state['routing'], recovery_reply=True))
+        one = [{'groupid': '1', 'name': 'Client A'}]
+        for severity in (3, 4, 5):
+            with self.subTest(severity=severity):
+                eventid = str(500 + severity)
+                with patch.object(self.bridge, 'host_groups', return_value=one):
+                    original = self.bridge.notify(self.notification(eventid=eventid, severity=str(severity), routing_revision='v1'))
+                before = len(self.calls)
+                result = self.bridge.notify(self.recovery(eventid=eventid))
+                writes = [(method, params) for method, params in self.calls[before:] if method in ('sendRichMessage', 'editMessageText')]
+                self.assertEqual(writes[0][1]['message_id'], original['message_id'])
+                if severity == 3:
+                    self.assertEqual([method for method, _ in writes], ['editMessageText'])
+                    self.assertIsNone(result['recovery_message_id'])
+                else:
+                    self.assertEqual([method for method, _ in writes], ['editMessageText', 'sendRichMessage'])
+                    self.assertEqual(writes[1][1]['reply_parameters'], {'message_id': original['message_id']})
+                    self.assertEqual(writes[1][1]['message_thread_id'], 17)
+                    self.assertIn('RISOLTO', writes[1][1]['rich_message']['html'])
+                    self.assertIsNotNone(result['recovery_message_id'])
+                self.assertTrue(self.bridge.notify(self.recovery(eventid=eventid))['duplicate'])
+        with patch.object(self.bridge, 'host_groups', return_value=one):
+            self.bridge.notify(self.notification(eventid='601', severity='5', routing_revision='v1'))
+        api = self.bridge.api
+
+        def fail_send(token, method, params):
+            if method == 'sendRichMessage':
+                raise BridgeError('Network interrupted')
+            return api(token, method, params)
+
+        with patch.object(self.bridge, 'api', side_effect=fail_send):
+            with self.assertRaisesRegex(BridgeError, 'Originale aggiornato; nuovo ripristino non confermato'):
+                self.bridge.notify(self.recovery(eventid='601'))
+        self.bridge = Bridge(self.path)
+        with patch.object(self.bridge, 'api') as mocked:
+            with self.assertRaisesRegex(BridgeError, 'già tentato'):
+                self.bridge.notify(self.recovery(eventid='601'))
+            mocked.assert_not_called()
 
     def routing(self):
         self.register(17)
@@ -362,7 +398,7 @@ class TelegramFlowTest(unittest.TestCase):
         one = [{'groupid': '1', 'name': 'Client A'}]
         two = one + [{'groupid': '2', 'name': 'Client B'}]
         with patch.object(self.bridge, 'host_groups', side_effect=[one, two, [], [two[1]]]) as groups:
-            self.bridge.notify(self.notification(routing_revision='v1'))
+            first = self.bridge.notify(self.notification(routing_revision='v1'))
             self.assertEqual(self.calls[-1][1]['chat_id'], -1001)
             before = len(self.calls)
             with self.assertRaisesRegex(BridgeError, 'Conflitto'):
@@ -375,7 +411,7 @@ class TelegramFlowTest(unittest.TestCase):
             self.assertEqual(groups.call_count, 4)
         self.bridge.notify(self.recovery())
         self.assertEqual(self.calls[-1][1]['chat_id'], -1001)
-        self.assertEqual(self.calls[-1][1]['message_thread_id'], 17)
+        self.assertEqual(self.calls[-1][1]['message_id'], first['message_id'])
         self.assertEqual(len(self.bridge.status()['destinations']), 3)
         self.assertNotIn('api_token', json.dumps(self.bridge.status()))
 
@@ -766,7 +802,8 @@ class TelegramFlowTest(unittest.TestCase):
         before = len(self.calls)
         self.bridge.notify(self.notification(eventid='101', routing_revision='v1'))
         self.bridge.notify(self.recovery(eventid='101'))
-        self.assertEqual(sum(method == 'sendRichMessage' for method, _ in self.calls[before:]), 2)
+        writes = [method for method, _ in self.calls[before:] if method in ('sendRichMessage', 'editMessageText')]
+        self.assertEqual(writes, ['sendRichMessage', 'editMessageText'])
         self.assertEqual(self.bridge.status()['snoozes'][0]['eventid'], '99')
         self.assertEqual(self.bridge.status()['snoozes'][0]['status'], 'active')
 

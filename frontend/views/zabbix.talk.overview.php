@@ -98,7 +98,7 @@ else {
             new CTag('li', true, _('Attendi circa un minuto per la configurazione del server, poi genera il PROBLEM. Controlla Telegram e aggiorna lo stato: un valore accettato non conferma la consegna.')),
             new CTag('li', true, _('Per provare l’ACK premi Riconosci in Telegram dal tuo account membro del gruppo. Verifica evento e audit nei dettagli.')),
             new CTag('li', true, _('Per lo snooze scegli Sospendi nel PROBLEM Telegram. La sospensione vale per quell’incidente nella chat/topic, per tutti i membri. Per una durata personalizzata rispondi all’originale con /snooze@nomebot 1m (oppure 3h, 2d). Alla scadenza arriva un solo promemoria se Zabbix conferma il problema ancora aperto.')),
-            new CTag('li', true, _('Genera il RECOVERY: il messaggio originale deve diventare RISOLTO. Alta/Disastro aggiungono un messaggio salvo snooze attivo; le severità 0–3 modificano soltanto l’originale.')),
+            new CTag('li', true, _('Genera il RECOVERY: il messaggio originale deve diventare RISOLTO. Con l’opzione Ripristino attiva, Alta/Disastro aggiungono un messaggio salvo snooze attivo; altrimenti nessun nuovo messaggio.')),
             new CTag('li', true, _('Aggiorna lo stato e confronta le ricevute nei dettagli. Rimuovi l’host solo dopo il RECOVERY: la rimozione elimina anche lo storico della prova.'))
         ])))));
     $body->addItem($help(_('Diagnostica avanzata · eventi, ricevute e audit'), new CFormGrid([
