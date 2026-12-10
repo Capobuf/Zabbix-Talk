@@ -122,7 +122,11 @@ $notifications_panel->addItem($section(_('Politica notifiche'), new CFormGrid([
     new CLabel(_('Periodo')), new CFormField(_('Sempre · 24 ore su 24, 7 giorni su 7')),
     new CLabel(_('Severità abilitate')), new CFormField((new CCheckBoxList('severities'))
         ->setOptions($options)->setChecked($data['severities'])->setColumns(3)),
-    new CLabel(_('Ripristino')), new CFormField(_('Alta e Disastro: aggiorna il messaggio e invia il ripristino. Altre severità: aggiorna soltanto il messaggio.')),
+    new CLabel(_('Ripristino'), 'recovery_reply'), new CFormField([
+        (new CCheckBox('recovery_reply', '1'))->setChecked($data['recovery_reply'])
+            ->setLabel(_('Per Alta e Disastro invia anche un messaggio di risoluzione')),
+        new CTag('p', true, _('Il messaggio originale diventa sempre RISOLTO. Il messaggio aggiuntivo risponde all’originale per far arrivare una notifica; non viene inviato durante uno snooze attivo.'))
+    ]),
     new CLabel(_('Riconoscimento')), new CFormField(_('ACK nativo dai nuovi messaggi PROBLEM, disponibile ai membri attuali dei gruppi associati.')),
     new CLabel(_('Esclusione dei controlli')), new CFormField(_('I membri possono disabilitare e riattivare il singolo trigger, dopo conferma. L’esclusione vale per tutti i canali Zabbix.'))
 ])));

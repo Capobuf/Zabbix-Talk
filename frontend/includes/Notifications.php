@@ -233,7 +233,10 @@ class Notifications {
         return $parameters;
     }
 
-    public function provision(string $groupid, array $severities, bool $confirmed, ?array $routes = null, array $choices = []): string {
+    public function provision(string $groupid, array $severities, bool $confirmed, ?array $routes = null, array $choices = [],
+            ?bool $recovery_reply = null): string {
+        // Callers without the option (Configure) keep the saved choice.
+        $recovery_reply = $recovery_reply ?? !empty($this->config()['recovery_reply']);
         if (!$confirmed) {
             throw new RuntimeException(_('Conferma la creazione/aggiornamento delle risorse e l’attivazione dell’Action.'));
         }
@@ -271,7 +274,7 @@ class Notifications {
         }
         $rights = array_values($rights);
         $this->routing_revision = bin2hex(random_bytes(16));
-        $message = $this->transaction(function () use ($rights, $groupid, $groupids, $routes, $choices, $severities, $groups, $state, $channel) {
+        $message = $this->transaction(function () use ($rights, $groupid, $groupids, $routes, $choices, $severities, $groups, $state, $channel, $recovery_reply) {
             $config = $this->config();
             $existing = $this->resources();
             if ($this->changes($existing)) {
@@ -368,6 +371,7 @@ class Notifications {
             $config['destination'] = $state['destination'];
             $config['bot_id'] = $state['bot']['id'];
             $config['recovery_enabled'] = true;
+            $config['recovery_reply'] = $recovery_reply;
             $config['observed'] = [];
             $this->save($config);
             $config['observed'] = $this->resources();
@@ -378,7 +382,8 @@ class Notifications {
         $path = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/').'/api_jsonrpc.php';
         BridgeClient::request('/routing', ['routes' => $routes, 'choices' => (object) $choices,
             'api_url' => 'http://127.0.0.1'.$path, 'api_token' => $this->routing_token,
-            'revision' => $this->routing_revision, 'ack_enabled' => true, 'exclusions_enabled' => true]);
+            'revision' => $this->routing_revision, 'ack_enabled' => true, 'exclusions_enabled' => true,
+            'recovery_reply' => $recovery_reply]);
         return $message;
     }
 
@@ -539,7 +544,7 @@ class Notifications {
                 throw new RuntimeException($row['error']);
             }
         }
-        return _('Valore di ripristino accettato da Zabbix. Attendi il RECOVERY e premi Aggiorna stato: verifica la ricevuta e lo stesso message_id risolto in Telegram. Per Alta/Disastro è previsto anche un nuovo messaggio di ripristino.');
+        return _('Valore di ripristino accettato da Zabbix. Attendi il RECOVERY e premi Aggiorna stato: verifica la ricevuta e lo stesso message_id risolto in Telegram. Con l’opzione Ripristino attiva, per Alta/Disastro è previsto anche un messaggio di risoluzione.');
     }
 
     public function testStatus(): string {

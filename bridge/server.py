@@ -222,6 +222,7 @@ class Bridge:
             self.state['routing'] = {key: data[key] for key in ('routes', 'choices', 'api_token', 'api_url', 'revision')}
             self.state['routing']['ack_enabled'] = data.get('ack_enabled') is True
             self.state['routing']['exclusions_enabled'] = data.get('exclusions_enabled') is True
+            self.state['routing']['recovery_reply'] = data.get('recovery_reply') is True
             self.save()
         return {'message': 'Routing sincronizzato.'}
 
@@ -1156,7 +1157,8 @@ class Bridge:
             if not isinstance(message, dict) or message.get('message_id') != original['message_id'] or not message.get('rich_message'):
                 raise BridgeError('Telegram non ha confermato la modifica del messaggio originale.')
             edited = True
-            if int(event['severity']) in (4, 5) and not silenced:
+            # Optional (Destinations > Ripristino): editing alone usually raises no Telegram notification.
+            if current.get('routing', {}).get('recovery_reply') and int(event['severity']) in (4, 5) and not silenced:
                 with self.receipts() as db:
                     db.execute('UPDATE receipts SET status=?,detail=?,updated_at=? WHERE id=?',
                                ('sending', 'Originale aggiornato; invio del messaggio di ripristino in corso.', int(time.time()), receipt_id))
